@@ -5,7 +5,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bim.Core;
 
-// P2-93: the P2-91 graph_query kind pins (unsorted kinds printed sorted, a duplicate kind refused), over the real Release
+// P2-93 (P2-94 adds two duplicate shapes, 4b): the P2-91 graph_query kind pins (unsorted kinds printed sorted, a
+// duplicate kind refused), over the real Release
 // Bim.Mcp.dll process (stdio), not in process only. Fixture: the P2-89 literal one (L level; W wall needs L on_level; D door
 // needs W hosted_by; B beam needs D depends_on; X column without edges). One server process (no DOTNET_STARTUP_HOOKS, none
 // of the StartupHook variables passed on, as the P1-95 launch) is driven one request line at a time, each response line
@@ -20,6 +21,11 @@ using Bim.Core;
 //   4. the same path and closure with kind ["hosted_by","depends_on","hosted_by"] (ids 9314, 9316): exactly the whole line
 //      {"jsonrpc":"2.0","id":<id>,"error":{"code":-32602,"message":"invalid_params: graph_query_usage: duplicate kind:
 //      hosted_by"}}, each followed by the sorted-kinds request (ids 9315, 9317) answering the in-process line.
+//   4b. P2-94: the path with kind ["depends_on","on_level","bounds","depends_on"] (id 9318) and the closure with kind
+//      ["depends_on","depends_on"] (id 9320): exactly the whole -32602 line naming the first repeated value as given,
+//      "duplicate kind: depends_on", each followed by the sorted-kinds request (ids 9319, 9321) answering the in-process
+//      line. Shown red over stdio by its own mutation: with the duplicate-kind check in GraphQueryCommand disabled, the
+//      duplicate probes answer a success line instead and the stdio refusal pins fail first (core and core-windows).
 //   5. tools/list (id 9330) answers one result listing graph_query once.
 //   6. stdin closed: the process exits by itself with exit code 0, nothing more on stdout, stderr exactly empty.
 //   Then (after all stdio pins) the in-process McpServer.Handle line of every request equals its stdio line.
@@ -33,7 +39,7 @@ internal static class GraphQueryStdioKindsTests
     const string D = "30000000-0000-4000-8000-000000000003";
     const string B = "40000000-0000-4000-8000-000000000004";
     const string X = "50000000-0000-4000-8000-000000000005";
-    const string Duplicate = "invalid_params: graph_query_usage: duplicate kind: hosted_by";
+    const string DuplicatePrefix = "invalid_params: graph_query_usage: duplicate kind: ";
     const string PathLiteral = """{"status":"succeeded","id":"40000000-0000-4000-8000-000000000004","kind":"beam","direction":"prerequisites","edge_kinds":["depends_on","hosted_by"],"closure":false,"path":"20000000-0000-4000-8000-000000000002","found":true,"nodes":[{"id":"40000000-0000-4000-8000-000000000004","kind":"beam"},{"id":"30000000-0000-4000-8000-000000000003","kind":"door"},{"id":"20000000-0000-4000-8000-000000000002","kind":"wall"}],"edges":[{"dependent":"40000000-0000-4000-8000-000000000004","prerequisite":"30000000-0000-4000-8000-000000000003","kind":"depends_on"},{"dependent":"30000000-0000-4000-8000-000000000003","prerequisite":"20000000-0000-4000-8000-000000000002","kind":"hosted_by"}]}""";
     const string ClosureLiteral = """{"status":"succeeded","id":"10000000-0000-4000-8000-000000000001","kind":"level","direction":"dependents","edge_kinds":["depends_on","hosted_by","on_level"],"closure":true,"nodes":[{"id":"20000000-0000-4000-8000-000000000002","kind":"wall"},{"id":"30000000-0000-4000-8000-000000000003","kind":"door"},{"id":"40000000-0000-4000-8000-000000000004","kind":"beam"}]}""";
     const int LineMs = 60000;
@@ -45,8 +51,8 @@ internal static class GraphQueryStdioKindsTests
     {
         void Check(bool condition, string name) => check(condition, "P2-93 graph_query stdio kinds: " + name);
         static string Short(string? text) => text is null ? "<null>" : text.Length > 900 ? text[..900] + "..." : text;
-        static string Refusal(int id) => "{\"jsonrpc\":\"2.0\",\"id\":" + id.ToString(CultureInfo.InvariantCulture)
-            + ",\"error\":{\"code\":-32602,\"message\":\"" + Duplicate + "\"}}";
+        static string Refusal(int id, string kind) => "{\"jsonrpc\":\"2.0\",\"id\":" + id.ToString(CultureInfo.InvariantCulture)
+            + ",\"error\":{\"code\":-32602,\"message\":\"" + DuplicatePrefix + kind + "\"}}";
         static string? TextOf(string? line)
         {
             if (line is null) return null;
@@ -75,28 +81,35 @@ internal static class GraphQueryStdioKindsTests
         var closureUnsorted = KindsJson("on_level", "depends_on", "hosted_by");
         var closureSorted = KindsJson("depends_on", "hosted_by", "on_level");
         var duplicate = KindsJson("hosted_by", "depends_on", "hosted_by");
+        var duplicateLate = KindsJson("depends_on", "on_level", "bounds", "depends_on");
+        var duplicateAdjacent = KindsJson("depends_on", "depends_on");
 
         const string Initialize = "{\"jsonrpc\":\"2.0\",\"id\":9301,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"p2-93\",\"version\":\"0\"}}}";
         const string Initialized = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}";
         const string ToolsList = "{\"jsonrpc\":\"2.0\",\"id\":9330,\"method\":\"tools/list\"}";
         // (label, probe request, the same request with the kinds sorted (its in-process line is the expected answer for an
-        // unsorted probe), the valid follow-up, its literal text, true for the duplicate refusal)
-        var probes = new (string Label, string Probe, string SortedTwin, string Valid, string Literal, bool Refused)[]
+        // unsorted probe), the valid follow-up, its literal text, the kind the duplicate refusal names or null when the
+        // probe succeeds)
+        var probes = new (string Label, string Probe, string SortedTwin, string Valid, string Literal, string? Refused)[]
         {
-            ("path B -> W, kind hosted_by depends_on (unsorted)", Call(9310, PathArgs(pathUnsorted)), Call(9310, PathArgs(pathSorted)), Call(9311, PathArgs(pathSorted)), PathLiteral, false),
-            ("closure of L, kind on_level depends_on hosted_by (unsorted)", Call(9312, ClosureArgs(closureUnsorted)), Call(9312, ClosureArgs(closureSorted)), Call(9313, ClosureArgs(closureSorted)), ClosureLiteral, false),
-            ("path B -> W, kind hosted_by depends_on hosted_by (duplicate)", Call(9314, PathArgs(duplicate)), "", Call(9315, PathArgs(pathSorted)), PathLiteral, true),
-            ("closure of L, kind hosted_by depends_on hosted_by (duplicate)", Call(9316, ClosureArgs(duplicate)), "", Call(9317, ClosureArgs(closureSorted)), ClosureLiteral, true),
+            ("path B -> W, kind hosted_by depends_on (unsorted)", Call(9310, PathArgs(pathUnsorted)), Call(9310, PathArgs(pathSorted)), Call(9311, PathArgs(pathSorted)), PathLiteral, null),
+            ("closure of L, kind on_level depends_on hosted_by (unsorted)", Call(9312, ClosureArgs(closureUnsorted)), Call(9312, ClosureArgs(closureSorted)), Call(9313, ClosureArgs(closureSorted)), ClosureLiteral, null),
+            ("path B -> W, kind hosted_by depends_on hosted_by (duplicate)", Call(9314, PathArgs(duplicate)), "", Call(9315, PathArgs(pathSorted)), PathLiteral, "hosted_by"),
+            ("closure of L, kind hosted_by depends_on hosted_by (duplicate)", Call(9316, ClosureArgs(duplicate)), "", Call(9317, ClosureArgs(closureSorted)), ClosureLiteral, "hosted_by"),
+            ("P2-94 path B -> W, kind depends_on on_level bounds depends_on (late duplicate)", Call(9318, PathArgs(duplicateLate)), "", Call(9319, PathArgs(pathSorted)), PathLiteral, "depends_on"),
+            ("P2-94 closure of L, kind depends_on depends_on (adjacent duplicate)", Call(9320, ClosureArgs(duplicateAdjacent)), "", Call(9321, ClosureArgs(closureSorted)), ClosureLiteral, "depends_on"),
         };
         Check(probes[0].Probe.Contains(",\"kind\":[\"hosted_by\",\"depends_on\"]}}}", StringComparison.Ordinal)
             && probes[1].Probe.Contains(",\"kind\":[\"on_level\",\"depends_on\",\"hosted_by\"]}}}", StringComparison.Ordinal)
             && probes[2].Probe.Contains(",\"kind\":[\"hosted_by\",\"depends_on\",\"hosted_by\"]}}}", StringComparison.Ordinal)
-            && probes[3].Probe.Contains(",\"kind\":[\"hosted_by\",\"depends_on\",\"hosted_by\"]}}}", StringComparison.Ordinal),
+            && probes[3].Probe.Contains(",\"kind\":[\"hosted_by\",\"depends_on\",\"hosted_by\"]}}}", StringComparison.Ordinal)
+            && probes[4].Probe.Contains(",\"kind\":[\"depends_on\",\"on_level\",\"bounds\",\"depends_on\"]}}}", StringComparison.Ordinal)
+            && probes[5].Probe.Contains(",\"kind\":[\"depends_on\",\"depends_on\"]}}}", StringComparison.Ordinal),
             "the request lines hold the kinds verbatim in the given order (not re-serialised) | " + Short(probes[0].Probe));
 
         // In-process lines (the P2-91 path); compared after the stdio pins, so a red run names the stdio pin first.
         var inProbes = probes.Select(p => handle(p.Probe)).ToArray();
-        var inTwins = probes.Select(p => p.Refused ? null : handle(p.SortedTwin)).ToArray();
+        var inTwins = probes.Select(p => p.Refused is not null ? null : handle(p.SortedTwin)).ToArray();
         var inValids = probes.Select(p => handle(p.Valid)).ToArray();
 
         // ---- the real process ----
@@ -194,8 +207,8 @@ internal static class GraphQueryStdioKindsTests
             var (label, _, _, _, literal, refused) = probes[k];
             var line = lines[1 + 2 * k];
             var probeId = 9310 + 2 * k;
-            if (refused)
-                Check(line == Refusal(probeId), label + " over stdio is exactly the whole line " + Refusal(probeId) + " | " + Short(line));
+            if (refused is not null)
+                Check(line == Refusal(probeId, refused), label + " over stdio is exactly the whole line " + Refusal(probeId, refused) + " | " + Short(line));
             else
             {
                 Check(line == inTwins[k], label + " over stdio is byte-equal to the in-process line of the same request with the kinds sorted | got " + Short(line) + " | want " + Short(inTwins[k]));
