@@ -4316,3 +4316,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 - 2027-01-02T05:19:45Z review (independent, read-only, round 1): P1-97, P7-105, P9-81 approved, 0 blockers; two text nits fixed at integration. Integration a03bab4a pushed on relay516-integration (three merges, no conflicts); waiting CI.
 - 2027-01-02T05:38:42Z CI 53253373160 running (6/10 green so far: codeql x2, gltf, rhino, native-build, ifc-portable windows).
 - 2027-01-02T05:57:14Z CI 53253373160 8/10 green (core, ifc done); core-windows and macOS running.
+- 2027-01-02T06:04:44Z integration a03bab4a CI 53253373160 success (10/10 first try) → main fast-forwarded (46f6b551..a03bab4a). P1-97, P7-105, P9-81 (new real rows) ✅. Progress 1059/1065 (99.4 
