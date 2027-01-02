@@ -2135,6 +2135,8 @@ SkillQaSurrogateToolTests.Run(root,Call,stdin=>RunMcp(stdin).Out,Check);
 SkillQaInternalErrorToolTests.Run(root,line=>server.Handle(line),Check);
 // P5-87 skill_qa with a relative skills_path under a deleted working directory (tests/mcp/SkillQaDeletedCwdToolTests.cs).
 SkillQaDeletedCwdToolTests.Run(root,line=>server.Handle(line),Check);
+// P5-89 the P5-88 case over the real Release Bim.Mcp.dll stdio, before the P5-88 in-process pins (tests/mcp/SkillQaDeletedCwdStdioTests.cs).
+SkillQaDeletedCwdStdioTests.Run(root,dotnet,mcpDll,line=>server.Handle(line),Check);
 // P5-88 skill_qa with a relative project_path under a deleted working directory (tests/mcp/SkillQaDeletedCwdProjectPathToolTests.cs).
 SkillQaDeletedCwdProjectPathToolTests.Run(root,line=>server.Handle(line),Check);
 // P1-95 diff_edits exponent max_affected over the real Release Bim.Mcp.dll stdio, before the P1-94 in-process pins (tests/mcp/DiffEditsStdioExponentTests.cs).
