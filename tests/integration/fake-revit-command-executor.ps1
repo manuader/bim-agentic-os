@@ -86,6 +86,11 @@
 # the wall's attachments at that end and read back; a non-wall is attach_not_wall, a target that is neither a roof nor a
 # floor target_not_roof_or_floor); WallAttachTargetOff reads no attachment, WallAttachWrongEnd reads the other end,
 # WallAttachApiMissing answers attach_api_unavailable (a Revit before 2025.3), WallAttachUnchecked attaches anything;
+# P9-82: foundation.create_slab (a slab of the one fake foundation slab type, Foundation Slab 300mm, the first by name
+# when no type is asked; an ordinary floor type of query.floor_types is type_not_foundation_slab, any other reference
+# reference_not_found); FoundationSlabNotFoundation reads the slab's type as no foundation slab type,
+# FoundationSlabOffsetIgnored reads every height offset as 0, FoundationSlabUnchecked takes an ordinary floor type,
+# NoFoundationSlabTypes has none (foundation_slab_type_missing);
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -494,6 +499,18 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
                     elseif ($null -eq $iIndex -and $null -eq $jIndex) { $a0 = @($edges[$i].line); $b0 = @($edges[$j].line); ((ConvertTo-Json $a0 -Compress) -eq (ConvertTo-Json $b0 -Compress)) -or ((ConvertTo-Json $a0 -Compress) -eq (ConvertTo-Json @($b0[1], $b0[0]) -Compress)) }
                     else { $false }
                     if ($same) { return New-FakeFailure 'args_invalid' "args.edges[$j]" "the same floor edge as args.edges[$i]; name each edge once" }
+                }
+            }
+        }
+        'foundation.create_slab' {
+            # The foundation.create_slab schema (minItems 3) and RevitCommandGeometry.CheckBoundary, as the CLI checks the cases the owner sequence sends.
+            $outline = @($Arguments.boundary)
+            $n = $outline.Count
+            if ($n -lt 3) { return New-FakeFailure 'args_invalid' 'args.boundary' 'at least 3 items' }
+            for ($i = 0; $i -lt $n; $i++) {
+                for ($j = $i + 2; $j -lt $n; $j++) {
+                    if ($i -eq 0 -and $j -eq $n - 1) { continue }
+                    if (Test-FakeSegmentsCross $outline[$i] $outline[($i + 1) % $n] $outline[$j] $outline[($j + 1) % $n]) { return New-FakeFailure 'boundary_self_intersecting' "args.boundary[$i]" "edges $i and $j intersect, overlap or come within 1.2 mm" }
                 }
             }
         }
@@ -1134,6 +1151,30 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             if ($State.Faults.ContainsKey('WallAttachWrongEnd')) { $location = if ($location -eq 'top') { 'base' } else { 'top' } }
             $created = @(); $modified = @($wallUid)
             [ordered]@{ wall_attach = [ordered]@{ wall_unique_id = $wallUid; target_unique_id = $targetUid; location = $location; attachment_source = 'attachment_ids'; attachment_unique_ids = @($read); attached = ($read.Count -gt 0); target_attached = ($read -contains $targetUid) } }
+        }
+        # --- P9-82 foundation slabs: the one fake foundation slab type (a fixed UniqueId, so no other element's id moves) by
+        # UniqueId or name, or the first when none is asked; an ordinary floor type is refused as such. ---
+        'foundation.create_slab' {
+            $slabType = [ordered]@{ name = 'Foundation Slab 300mm'; unique_id = ('{0}-{1:x8}' -f $State.Episode, 0xf5ab) }
+            $slabTypes = @(if (!$State.Faults.ContainsKey('NoFoundationSlabTypes')) { $slabType })
+            $asked = Get-FakeArg $a 'type'
+            $floorTypes = @(Get-FakeCached $State 'floor_types' { [ordered]@{ name = 'Generic 150mm'; unique_id = (New-FakeUniqueId $State); width_mm = 150 } })
+            $askedFloor = $null -ne $asked -and @($floorTypes | Where-Object { [string]$_.unique_id -eq [string]$asked -or [string]$_.name -ceq [string]$asked }).Count -gt 0
+            $askedSlab = $null -ne $asked -and @($slabTypes | Where-Object { [string]$_.unique_id -eq [string]$asked -or [string]$_.name -ceq [string]$asked }).Count -gt 0
+            $typeUid = $null; $typeName = $null
+            if ($askedFloor -and !$askedSlab -and $State.Faults.ContainsKey('FoundationSlabUnchecked')) { $chosen = @($floorTypes | Where-Object { [string]$_.unique_id -eq [string]$asked -or [string]$_.name -ceq [string]$asked })[0]; $typeUid = [string]$chosen.unique_id; $typeName = [string]$chosen.name }
+            else {
+                if ($askedFloor -and !$askedSlab) { return ConvertTo-FakeResponseJson (New-FakeFailure 'type_not_foundation_slab' 'args.type' "'$asked' is a floor type, not a foundation slab type; foundation slab types: $(@($slabTypes | ForEach-Object { $_.name }) -join ', ')") }
+                if ($slabTypes.Count -eq 0) { return ConvertTo-FakeResponseJson (New-FakeFailure 'foundation_slab_type_missing' 'args.type' 'this document has no foundation slab type (a floor type whose Foundation Slab flag is set); nothing was changed') }
+                if ($null -ne $asked -and !$askedSlab) { return ConvertTo-FakeResponseJson (New-FakeFailure 'reference_not_found' 'args.type' "no foundation slab type named $asked") }
+                $typeUid = [string]$slabType.unique_id; $typeName = [string]$slabType.name
+            }
+            $uid = New-FakeUniqueId $State; $created = @($uid)
+            $slabArea = Get-FakeArea $a.boundary
+            Add-FakeElement $State $uid 'foundation_slab' @{ Level = [string]$a.level; Outline = @($a.boundary); AreaMm2 = $slabArea }
+            $slabOffset = Get-FakeArg $a 'height_offset_mm'
+            if ($null -eq $slabOffset -or $State.Faults.ContainsKey('FoundationSlabOffsetIgnored')) { $slabOffset = 0 }
+            [ordered]@{ foundation_slab = [ordered]@{ unique_id = $uid; level_unique_id = $a.level; type_unique_id = $typeUid; type_name = $typeName; is_foundation_slab = (!$State.Faults.ContainsKey('FoundationSlabNotFoundation') -and !$askedFloor); area_mm2 = $slabArea; height_offset_mm = $slabOffset } }
         }
         # --- P9-20 railings: a listed railing type by UniqueId or Family: Type; a floor type by UniqueId is refused as such; a
         # host must be a floor. The path is read back as asked (lines, centre arcs with their midpoint). ---

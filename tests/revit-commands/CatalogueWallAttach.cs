@@ -104,7 +104,7 @@ static class CatalogueWallAttachChecks
             "wall.attach says what is refused, that the API needs Revit 2025.3 and how it is read back");
         var all = RevitCommandCatalogue.All.ToList();
         var openingAt = all.FindIndex(candidate => candidate.Name == "wall_opening.create");
-        Check(openingAt >= 0 && all.Skip(openingAt + 1).SequenceEqual(RevitCommandCatalogue.WallAttaches.Concat(RevitCommandCatalogue.Batch)), "All lists wall.attach after wall_opening.create (P9-80), before command.batch");
+        Check(openingAt >= 0 && all.Skip(openingAt + 1).SequenceEqual(RevitCommandCatalogue.WallAttaches.Concat(RevitCommandCatalogue.FoundationSlabs).Concat(RevitCommandCatalogue.Batch)), "All lists wall.attach after wall_opening.create (P9-80), before command.batch");
         Check(RevitWallAttachCodes.ElementNotWall == "attach_not_wall" && RevitWallAttachCodes.TargetNotRoofOrFloor == "target_not_roof_or_floor" && RevitWallAttachCodes.ApiUnavailable == "attach_api_unavailable"
             && RevitWallAttachCodes.All.SequenceEqual(new[] { "attach_not_wall", "target_not_roof_or_floor", "attach_api_unavailable" })
             && RevitWallAttachCodes.All.All(code => !RevitCommandCodes.ClientSide.Contains(code) && !RevitCommandCodes.ExecutorReserved.Contains(code) && !RevitWallOpeningCodes.All.Contains(code) && !RevitRailingCodes.All.Contains(code)),

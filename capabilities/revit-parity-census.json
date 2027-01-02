@@ -749,10 +749,16 @@
       "id": "struct.foundation.slab",
       "area": "structure",
       "revit_function": "Foundation: Slab",
-      "commands": [],
-      "state": "unsupported",
+      "commands": [
+        "foundation.create_slab"
+      ],
+      "state": "compiled",
       "features": [],
-      "evidence": []
+      "evidence": [
+        "tests/revit-commands/CatalogueFoundationSlab.cs",
+        "runtimes/revit-native/CommandsExecutorFoundationSlab.cs"
+      ],
+      "notes": "P9-82; a flat structural foundation slab from a closed outline on a level through Floor.Create(..., isStructural true, no slope arrow), of a floor type whose IsFoundationSlab is set (the first by name when no type is given; floor.create never offers those types); a document without one (foundation_slab_type_missing) and an ordinary floor type (type_not_foundation_slab) are refused before any write; the outline follows the floor.create rules; the readback requires the level, a foundation slab type, the outline's area and the height offset asked (within 0.5 mm); not run in Revit yet (owner -Catalogue group platea)."
     },
     {
       "id": "struct.floor.structural",
