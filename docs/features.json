@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2027-01-01",
+  "updated": "2027-01-02",
   "features": [
     {
       "id": "semantic-ir-and-diff",
@@ -3181,6 +3181,38 @@
       ],
       "blocker": "Whole circles and trimmed ellipse arcs still unchecked; off-axis circle arcs not read.",
       "scope": "P8-81: IfcArcIndex arcs fed to _crossings; crossing outlines refused near the crossing, non-crossing keep boxes; red 53226093333, green 53228483953 10/10 (ifc, ifc-portable). relay514 worker, integrated relay515."
+    },
+    {
+      "id": "mcp-diff-edits-stdio-flag-precedence",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/DiffEditsStdioPrecedenceTests.cs"
+      ],
+      "blocker": "macOS compiles but does not run it; the CLI's own path-vs-bound order is unobservable.",
+      "scope": "P1-97: real stdio Bim.Mcp.dll answers a flag-shaped project_path/edits_path beside -1, 5.0, 2147483648 with the diff_edits_usage tool result (isError) and beside \"5\" with the -32602 line, byte-equal to in-process; mutation red 53244955383, revert/head green 53246518939 10/10. relay516."
+    },
+    {
+      "id": "cli-brief-catch-reader-async-iterators",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cli/GenerativePlanSelectTests.cs"
+      ],
+      "blocker": "Compiler catch recognised structurally, not by SetException IL.",
+      "scope": "P7-105: compiled-handler reader drops the compiler builder catch for async iterator (IAsyncEnumerable) state machines as for async methods; red 53244814408, mutation red 53247671509, head green 53247744398 10/10. relay516."
+    },
+    {
+      "id": "revit-wall-attach",
+      "status": "compiled",
+      "evidence": [
+        "core/Bim.Core/RevitCommandsWallAttach.cs",
+        "runtimes/revit-native/CommandsWallAttach.cs",
+        "runtimes/revit-native/CommandsExecutorWallAttach.cs",
+        "tests/revit-commands/CatalogueWallAttach.cs",
+        "scripts/owner-catalogue-steps.ps1",
+        "tests/integration/test-catalogue-session.ps1"
+      ],
+      "blocker": "Never run in Revit: Wall.AddAttachment/GetAttachmentIds/AttachmentLocation exist only from Revit 2025.3 and are found by reflection (names unverified); on 2025.2 the attach steps answer attach_api_unavailable; the flag fallback readback does not confirm the specific target. Owner -Catalogue run (241 steps, group enlazar) pending 🔒.",
+      "scope": "P9-81: wall.attach {wall_uid, target_uid, location top|base} with contract, binder (args_invalid), guarded copies-only executor (attach_not_wall, target_not_roof_or_floor, attach_api_unavailable before the write; one transaction; readback mismatch rolls back transaction_failed), batch step, MCP tool revit_wall_attach, census arch.wall.attach_top_base compiled, -Catalogue group enlazar (10 steps, 4 refusals). CI red 53246612300, green 53248914579 10/10; native-build compiles the add-in."
     }
   ]
 }

@@ -1158,7 +1158,7 @@ $p938Steps = [IO.File]::ReadAllText((Join-Path $root 'scripts/owner-catalogue-st
 $p938Comment = [regex]::Match($p938Steps, '(?m)((?:^#[^\r\n]*\r?\n)+)function Test-CatalogueRailingOnHost\b').Groups[1].Value -replace '\r?\n# ?', ' '
 Assert ($p938Comment -match 'fails before its check \(wrong status, no reply\)[^.]*no readback[^.]*no notes') "P9-38: the Test-CatalogueRailingOnHost comment says a step failing before its check (wrong status, no reply) has no readback and so no notes: $p938Comment"
 # P9-40: the in-process -Catalogue total is pinned, not only reported (the real-CLI railing run is checked against it).
-Assert ($full.overall.total -eq 241 -and @($full.steps).Count -eq 241) "P9-40: the in-process -Catalogue runs exactly 240 steps (P9-80: 221 and the ten of aberturas; P9-81: and the ten of enlazar): $($full.overall.total)"
+Assert ($full.overall.total -eq 241 -and @($full.steps).Count -eq 241) "P9-40: the in-process -Catalogue runs exactly 241 steps (P9-80: 221 and the ten of aberturas; P9-81: and the ten of enlazar): $($full.overall.total)"
 # P9-40: -RailingFaults refuses a well-formed railing fault the fake executor does not know, before the pipe is ready. The
 # typo RailingPositonUnread (for RailingPositionUnread) is planted: the fake pipe exits failing, names it, and never
 # writes its ready file (a misspelt fault would otherwise turn nothing on and the faulted run would pass unfaulted).

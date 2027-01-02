@@ -2182,7 +2182,7 @@ try {
                 $p737RankedSha256 = 'eb8720c1a98a749048df6ac69f1794b965e833efc963eb9ddfe58db0ae886f4e'
                 $p737RankedLength = 92013
                 # The full tools/list name catalogue of the packaged server, in listed order: the 20 core tools (P2-86 adds graph_query, P5-83 skill_qa, P1-92 diff_edits), then one revit_<command>
-                # per RevitCommandCatalogue entry (98 names; the P9-10 ceiling commands, the P9-11 separator and shaft commands, the P9-12 PDF export, the P9-14 elevation views, the P9-15 view duplicate, the P9-16 detail items, the P9-18 drafting views and callouts, the P9-19 slab edges, the P9-21 arrays, the P9-20 / P9-24 railings the P9-80 wall openings and the P9-81 wall attach precede command.batch).
+                # per RevitCommandCatalogue entry (98 names; the P9-10 ceiling commands, the P9-11 separator and shaft commands, the P9-12 PDF export, the P9-14 elevation views, the P9-15 view duplicate, the P9-16 detail items, the P9-18 drafting views and callouts, the P9-19 slab edges, the P9-21 arrays, the P9-20 / P9-24 railings, the P9-80 wall openings and the P9-81 wall attach precede command.batch).
                 $p733Catalogue = [string[]]@(
                     'diff', 'validate', 'room', 'plan', 'mirror_drift', 'mirror_drift_select',
                     'mirror_drift_adopt', 'skills_lock_verify', 'audit_verify', 'diff_intent', 'generate_typology', 'doc_update',
