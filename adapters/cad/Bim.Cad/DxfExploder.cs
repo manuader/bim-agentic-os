@@ -314,7 +314,7 @@ public static class DxfExploder
                         // P6-120: the X-axis angle 50 becomes the direction of the block's X axis mapped by the insert,
                         // as a DIMENSION's 50 (mirrors reflect it, non-uniform scales bend it); absent stays absent.
                         var axis = point.AngleDegrees is { } a ? (Point2?)m.ApplyVector(new Point2(Math.Cos(a * Math.PI / 180), Math.Sin(a * Math.PI / 180))) : null;
-                        var placed = point with { Provenance = p, Location = m.Apply(point.Location), Elevation = 0, AngleDegrees = axis is { } v ? DxfGeometry.Degrees(v) : null };
+                        var placed = point with { Provenance = p, Location = m.Apply(point.Location), Elevation = 0, AngleDegrees = axis is { } v ? DxfValues.NormaliseDegrees(point.AngleDegrees!.Value + DxfGeometry.Degrees(m.ApplyVector(new Point2(1, 0)))) : null };
                         if (double.IsFinite(placed.Location.X) && double.IsFinite(placed.Location.Y) && (axis is not { } f || (double.IsFinite(f.X) && double.IsFinite(f.Y)))) return placed;
                         Warn("point-non-finite", p.Line, "POINT placed by an insert has a location or X-axis direction that is not finite; entity skipped");
                         return null;
