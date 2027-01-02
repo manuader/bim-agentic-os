@@ -62,7 +62,7 @@ internal static class DiffEditsTool
         List<string> args = [DiffEditsCommand.Verb, "--project", projectPath, "--edits", editsPath];
         if (bound is not null) { args.Add("--max-affected"); args.Add(bound); }
         var envelope = DiffEditsCommand.Envelope([.. args]);
-        if (bound is not null && envelope.Line == IntentPlan.Failed(DiffEditsCommand.UsageCode).Line && !FlagShaped(bound))
+        if (bound is not null && envelope.Line == IntentPlan.Failed(DiffEditsCommand.UsageCode).Line && !FlagShaped(projectPath) && !FlagShaped(editsPath))
             throw new McpInvalidParamsException(UsagePrefix + DiffEditsCommand.Usage);
         if (envelope.Diagnostic is { } detail)
         {
