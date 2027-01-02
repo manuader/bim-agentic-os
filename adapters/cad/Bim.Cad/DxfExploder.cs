@@ -61,7 +61,6 @@ public static class DxfExploder
 
     private sealed class Context
     {
-        private static readonly Dictionary<string, int> repeatSkips = new(StringComparer.Ordinal);
         private readonly Dictionary<string, DxfBlock> blocks = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> stack = new();
         private readonly DxfExplodeOptions options;
@@ -317,12 +316,7 @@ public static class DxfExploder
                         var axis = point.AngleDegrees is { } a ? (Point2?)m.ApplyVector(new Point2(Math.Cos(a * Math.PI / 180), Math.Sin(a * Math.PI / 180))) : null;
                         var placed = point with { Provenance = p, Location = m.Apply(point.Location), Elevation = 0, AngleDegrees = axis is { } v ? DxfGeometry.Degrees(v) : null };
                         if (double.IsFinite(placed.Location.X) && double.IsFinite(placed.Location.Y) && (axis is not { } f || (double.IsFinite(f.X) && double.IsFinite(f.Y)))) return placed;
-                        // MUTATION (P6-123, reverted next commit): every second skip of the same source POINT in this process
-                        // carries a different message, so only a repeat read of the same text differs.
-                        var repeatKey = p.SourceFile + "@" + p.Line.ToString(CultureInfo.InvariantCulture) + "@" + p.Handle;
-                        var repeat = repeatSkips.TryGetValue(repeatKey, out var seen) ? seen + 1 : 1;
-                        repeatSkips[repeatKey] = repeat;
-                        Warn("point-non-finite", p.Line, "POINT placed by an insert has a location or X-axis direction that is not finite; entity skipped" + (repeat % 2 == 0 ? " (repeat)" : ""));
+                        Warn("point-non-finite", p.Line, "POINT placed by an insert has a location or X-axis direction that is not finite; entity skipped");
                         return null;
                     }
                 case DxfSolid solid:
