@@ -44,7 +44,7 @@ internal static class DiffIntentTool
     public static (string Text, bool IsError) Execute(JsonElement arguments)
     {
         var outcome = Run(Text(arguments.GetProperty(ProjectParameter)) ?? "", Text(arguments.GetProperty(IntentParameter)) ?? "");
-        return (outcome.Text, false);
+        return (outcome.Text, !outcome.Succeeded);
     }
 
     public static Outcome Run(string projectPath, string intentPath)
