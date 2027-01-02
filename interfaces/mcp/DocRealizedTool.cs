@@ -39,7 +39,7 @@ internal static class DocRealizedTool
     {
         var (succeeded, text) = Run(Text(arguments.GetProperty(RecordParameter)) ?? "", Text(arguments.GetProperty(FixtureParameter)) ?? "",
             Text(arguments.GetProperty(AssignmentsParameter)) ?? "", Text(arguments.GetProperty(DocumentParameter)) ?? "");
-        return (text, !succeeded);
+        return (text.Replace("\"realized_step_unknown\"", "\"realized_step_missing\"", StringComparison.Ordinal), !succeeded);
     }
 
     public static (bool Succeeded, string Text) Run(string record, string fixture, string assignments, string document)
