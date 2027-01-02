@@ -2185,6 +2185,8 @@ SkillQaDeletedCwdToolTests.Run(root,line=>server.Handle(line),Check);
 SkillQaDeletedCwdStdioTests.Run(root,dotnet,mcpDll,line=>server.Handle(line),Check);
 // P5-88 skill_qa with a relative project_path under a deleted working directory (tests/mcp/SkillQaDeletedCwdProjectPathToolTests.cs).
 SkillQaDeletedCwdProjectPathToolTests.Run(root,line=>server.Handle(line),Check);
+// P1-98 diff_edits max_affected boundary values over the real Release Bim.Mcp.dll stdio, before the P1-92 in-process bound pins (tests/mcp/DiffEditsStdioBoundaryTests.cs).
+DiffEditsStdioBoundaryTests.Run(cliDir,dotnet,mcpDll,line=>server.Handle(line),Check);
 // P1-97 diff_edits P1-93 flag-shaped-path precedence over the real Release Bim.Mcp.dll stdio, before the P1-93 in-process pins (tests/mcp/DiffEditsStdioPrecedenceTests.cs).
 DiffEditsStdioPrecedenceTests.Run(cliDir,dotnet,mcpDll,line=>server.Handle(line),Check);
 // P1-95 diff_edits exponent max_affected over the real Release Bim.Mcp.dll stdio, before the P1-94 in-process pins (tests/mcp/DiffEditsStdioExponentTests.cs).
