@@ -1302,4 +1302,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay516 (2027-01-02)
 - [ ] Nuevo comando de Revit: **wall.attach** (Enlazar parte superior/base de un muro a un techo o losa). La corrida -Catalogue pasa de 231 a 241 pasos (grupo nuevo `enlazar`). Ojo: la función de Revit que usa (Wall.AddAttachment) existe recién desde **Revit 2025.3**. Cuando puedas: `git pull` y `pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue`. En 2025.3 o superior el grupo `enlazar` debería dar 10/10; en tu 2025.2 actual, los pasos at-top, at-top-retry y at-base van a fallar con `attach_api_unavailable` (esperado) y los otros siete deberían pasar. Si querés usarlo desde el MCP, reinstalalo: `pwsh -NoProfile -File scripts/install-mcp.ps1 -Build`. Las ramas relay516-* (incluida relay516-P9-81-red) se pueden borrar. Siguen abiertos: P1-89 (opciones 1/2/3, relay494), P5-87 sí/no, preguntas de relay412 y relay478, ADR0010/ADR0011, N21 run 3.
+
+## Relay517 (2027-01-02)
 - [ ] relay517 (2027-01-02T09:08:20Z): nada nuevo para Revit (los pasos siguen en 241). Tres pruebas nuevas, solo de tests (P2-94, P3-103, P4-89); no hace falta reinstalar el MCP. Las ramas relay517-* se pueden borrar. Siguen abiertos: P1-89 (opciones 1/2/3, relay494), P5-87 sí/no, preguntas de relay412 y relay478, ADR0010/ADR0011, N21 run 3, y la corrida -Catalogue de relay516.
