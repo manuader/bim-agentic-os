@@ -2488,8 +2488,8 @@ foreach ($entry in $p981Outcomes.GetEnumerator()) { Assert ((Get-StepField $full
 # The top to the group's slab and the base to the group's floor: two targets and two ends, so a readback that repeats the request
 # at a fixed end or lists a fixed target cannot pass both.
 $p981Wall = [string](Get-CatalogueFirstCreated (Get-StepField $full 'at-wall' 'response'))
-Assert ([string](Get-RequestValue $full 'at-top' 'args.wall_uid') -eq $p981Wall -and [string](Get-RequestValue $full 'at-top' 'args.target_uid') -eq [string](Get-CatalogueFirstCreated (Get-StepField $full 'at-slab' 'response')) -and [string](Get-RequestValue $full 'at-top' 'args.location') -eq 'top'
-    -and [string](Get-RequestValue $full 'at-base' 'args.target_uid') -eq [string](Get-CatalogueFirstCreated (Get-StepField $full 'at-floor' 'response')) -and [string](Get-RequestValue $full 'at-base' 'args.location') -eq 'base') 'P9-81: the top goes to the slab and the base to the floor of the group'
+Assert ([string](Get-RequestValue $full 'at-top' 'args.wall_uid') -eq $p981Wall -and [string](Get-RequestValue $full 'at-top' 'args.target_uid') -eq [string](Get-CatalogueFirstCreated (Get-StepField $full 'at-slab' 'response')) -and [string](Get-RequestValue $full 'at-top' 'args.location') -eq 'top' -and
+    [string](Get-RequestValue $full 'at-base' 'args.target_uid') -eq [string](Get-CatalogueFirstCreated (Get-StepField $full 'at-floor' 'response')) -and [string](Get-RequestValue $full 'at-base' 'args.location') -eq 'base') 'P9-81: the top goes to the slab and the base to the floor of the group'
 # One wrong effect per check.
 foreach ($case in @(
         @{ Fault = 'WallAttachTargetOff'; Steps = 'at-top,at-top-retry,at-base'; First = 'at-top'; Reason = '*enlaces del muro incluyen el destino*' },
