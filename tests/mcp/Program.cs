@@ -2085,6 +2085,8 @@ Check(server.Handle(silentCall.ToJsonString())==null && !Directory.Exists(silent
 GenerateTypologyToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P4-22 the doc_update server links the dry plan only, never the doc-update probe or run (tests/mcp/DocUpdateLinkTests.cs).
 DocUpdateLinkTests.Run(root,Check);
+// P4-88 doc_update sections over the real Release Bim.Mcp.dll stdio, before the P4-82 in-process pins (tests/mcp/DocUpdateStdioSectionsTests.cs).
+DocUpdateStdioSectionsTests.Run(cliDir,dotnet,mcpDll,line=>server.Handle(line),Check);
 // P4-82 doc_update sections (tests/mcp/DocUpdateSectionsToolTests.cs).
 DocUpdateSectionsToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P4-20 doc_update (tests/mcp/DocUpdateToolTests.cs).
