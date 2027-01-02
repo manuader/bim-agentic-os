@@ -2137,6 +2137,8 @@ DocUpdateSectionsToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdi
 DocUpdateToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P7-20 plan_layouts (tests/mcp/PlanLayoutsToolTests.cs).
 PlanLayoutsToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
+// P4-90 doc_realized map and typed refusals over the real Release Bim.Mcp.dll stdio, before the P4-21 in-process pins (tests/mcp/DocRealizedStdioTests.cs).
+DocRealizedStdioTests.Run(cliDir,dotnet,mcpDll,line=>server.Handle(line),Check);
 // P4-21 doc_realized (tests/mcp/DocRealizedToolTests.cs).
 DocRealizedToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P7-21 generate_prototypes (tests/mcp/GeneratePrototypesToolTests.cs).
