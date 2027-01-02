@@ -368,14 +368,17 @@ internal static class GenerativePlanSelectTests
         var body = BodyOf(type, method);
         if (body is null) return (new List<ExceptionHandlingClause>(), "method " + type.FullName + "." + method + " missing");
         var clauses = (body.GetMethodBody()?.ExceptionHandlingClauses ?? Array.Empty<ExceptionHandlingClause>()).ToList();
-        if (raw || type.GetMethod(method, Declared)?.GetCustomAttribute<System.Runtime.CompilerServices.AsyncStateMachineAttribute>() is null)
+        // P7-105: an async iterator's MoveNext (AsyncIteratorStateMachineAttribute, not an AsyncStateMachineAttribute) ends
+        // with the same compiler catch (System.Exception, completing the promise), dropped the same way.
+        var machine = type.GetMethod(method, Declared)?.GetCustomAttribute<System.Runtime.CompilerServices.StateMachineAttribute>();
+        if (raw || machine is not (System.Runtime.CompilerServices.AsyncStateMachineAttribute or System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute))
             return (clauses, null);
         var builder = clauses.LastOrDefault();
         if (builder is not null && builder.Flags == ExceptionHandlingClauseOptions.Clause && builder.CatchType == typeof(Exception)
             && clauses.All(clause => ReferenceEquals(clause, builder) || (clause.TryOffset >= builder.TryOffset
                 && clause.HandlerOffset + clause.HandlerLength <= builder.TryOffset + builder.TryLength)))
             return (clauses.Take(clauses.Count - 1).ToList(), null);
-        return (clauses, "async " + type.FullName + "." + method + " has no builder catch (System.Exception around the whole MoveNext) last");
+        return (clauses, (machine is System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute ? "async iterator " : "async ") + type.FullName + "." + method + " has no builder catch (System.Exception around the whole MoveNext) last");
     }
     static string[] Handlers(Type type, string method, bool raw = false)
     {
