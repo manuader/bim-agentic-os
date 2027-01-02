@@ -47,7 +47,7 @@ internal static class GraphQueryCommand
         + "[--kind depends_on|on_level|hosted_by|bounds]... [--closure | --path guid]";
     public const string UsageCode = "graph_query_usage";
     public const string ProjectInvalid = "graph_query_project_invalid";
-    public const string IdUnknown = "graph_query_id_unknown";
+    public const string IdUnknown = "graph_query_id_missing";
     const string InputPathInvalid = "input_path_invalid";
 
     static readonly (string Name, GraphDirection Value)[] Directions =
