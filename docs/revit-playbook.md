@@ -169,6 +169,15 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   `attach_not_wall` and a target that is neither a roof nor a floor `target_not_roof_or_floor`, before anything is
   written. The reply lists the wall's attachments at that end (`attachment_unique_ids`) and must contain the target.
   The owner `-Catalogue` session tries it in its group `enlazar`.
+- **Foundation slab**: `foundation.create_slab {level, boundary, type?, height_offset_mm?}` (P9-82, unit-tested,
+  executor compiled only, not yet run in Revit) is Structure > Foundation: Slab (the *platea*): a flat structural slab
+  from a closed outline, like `floor.create` (same outline rules), of a foundation slab type (a floor type whose
+  Foundation Slab flag is set; `floor.create` and `query.floor_types` never offer those). Omit `type` for the first
+  foundation slab type by name; the reply names it (`type_name`). A template without one answers
+  `foundation_slab_type_missing` and an ordinary floor type `type_not_foundation_slab` (the detail lists the foundation
+  slab types), both before anything is written. The slab's level, type, area and height offset (within 0.5 mm) are read
+  back. For a slab below the ground floor give a negative `height_offset_mm`. The owner `-Catalogue` session tries it in
+  its group `platea`.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked
   for in the order given; the page order Revit writes is unverified and the reply cannot tell it, so look at the PDF

@@ -1,7 +1,7 @@
 # C04 owner smoke of Revit command catalogue v1 and, after it, the P1-06 one-run verification groups (catalogue v2,
 # views, snapshot, element queries, structure, documentation (ending with the P4-14 documentation update of a moved wall
 # through the CLI doc-update verb: a dry run, then --execute of that plan's sha256, twice), journal, then the
-# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), view duplicates (P9-15), text notes, detail lines and filled regions (P9-16), architectural columns (P9-17), slab edges (P9-19), arrays (P9-21), railings (P9-20), wall openings (P9-80), wall attach top/base (P9-81), move/copy/rotate/mirror, document.save_copy and document.save_as, and
+# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), view duplicates (P9-15), text notes, detail lines and filled regions (P9-16), architectural columns (P9-17), slab edges (P9-19), arrays (P9-21), railings (P9-20), wall openings (P9-80), wall attach top/base (P9-81), foundation slabs (P9-82), move/copy/rotate/mirror, document.save_copy and document.save_as, and
 # last modify/delete): the scripted step lists, envelope
 # building, picking references from query results and checking each response with requested vs observed rows.
 # Dot-sourced by scripts/owner-native-session.ps1 -Catalogue (which passes an invoker that runs the CLI
@@ -2880,6 +2880,56 @@ function Get-CatalogueWallAttachSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-82: structural foundation slabs (foundation.create_slab) of this group at x = 180000, clear of every other group:
+# a slab (180000,0)-(184000,3000) on the level of v1 of the first foundation slab type (no type given), replayed once,
+# and a second one (186000,0)-(190000,3000) of the type the first read back, 500 mm below the level: two outlines and one
+# offset, so a readback that repeats the request or a fixed offset cannot pass both. Refused by the add-in before any
+# write: the v1 floor type, an ordinary floor type (type_not_foundation_slab); by the CLI: a crossed outline
+# (boundary_self_intersecting) and an outline of two points (args_invalid). Each slab reads back its level, a foundation
+# slab type, its area within 1 mm2 and its height offset within 0.5 mm. A template without a foundation slab type answers
+# foundation_slab_type_missing on pl-slab (nothing written): load one (Structure > Foundation: Slab) and run again. ---
+$script:CatalogueFoundationSlabX = 180000
+
+function New-CatalogueFoundationSlabOutline([double]$X) { @(@($X, 0), @(($X + 4000), 0), @(($X + 4000), 3000), @($X, 3000)) }
+
+# The slab read back: the created element, the level of v1, a foundation slab type (the one asked, when asked), the area
+# of its 4000 x 3000 outline and the height offset asked.
+function Test-CatalogueFoundationSlab($Response, [string]$Type, $OffsetMm) {
+    $slab = Get-CataloguePath $Response 'readback.foundation_slab'
+    $isSlab = Get-CatalogueMember $slab 'is_foundation_slab'
+    return Join-CatalogueReasons @(
+        (Test-CatalogueSame 'platea = elemento creado' (Get-CatalogueFirstCreated $Response) (Get-CatalogueMember $slab 'unique_id')),
+        (Test-CatalogueSame 'nivel de la platea' $picked['level'] (Get-CatalogueMember $slab 'level_unique_id')),
+        (Test-CatalogueCondition 'tipo de platea de fundación' $true $isSlab ($isSlab -is [bool] -and $isSlab)),
+        $(if ($Type) { Test-CatalogueSame 'tipo de la platea' $Type (Get-CatalogueMember $slab 'type_unique_id') }),
+        (Test-CatalogueNumber 'área de la platea (mm2)' 12000000 (Get-CatalogueMember $slab 'area_mm2') 1),
+        $(if ($null -ne $OffsetMm) { Test-CatalogueNumber 'desfase de la platea sobre el nivel (mm)' $OffsetMm (Get-CatalogueMember $slab 'height_offset_mm') 0.5 }))
+}
+
+function Get-CatalogueFoundationSlabSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $first = { Need 'level'; [ordered]@{ level = $picked['level']; boundary = (New-CatalogueFoundationSlabOutline $script:CatalogueFoundationSlabX) } }
+    # The type the first slab read back is the type of the second one.
+    $firstCheck = { param($r) $picked['foundation_slab_type'] = [string](Get-CatalogueMember (Get-CataloguePath $r 'readback.foundation_slab') 'type_unique_id'); Test-CatalogueFoundationSlab $r $null $null }
+    $steps.Add(@{ Key = 'pl-slab'; Es = 'Platea de fundación propia de (180000,0) a (184000,3000), del primer tipo de platea'; Command = 'foundation.create_slab'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = $first; Check = $firstCheck })
+    $steps.Add(@{ Key = 'pl-slab-retry'; Es = 'Repetir la platea con el mismo identificador (no debe hacer otra)'; Command = 'foundation.create_slab'; ReuseOf = 'pl-slab'; Expect = @{ Status = 'succeeded'; Replayed = $true; Created = 1 }
+        Build = $first; Check = $firstCheck })
+    $steps.Add(@{ Key = 'pl-slab-lowered'; Es = 'Segunda platea de (186000,0) a (190000,3000), del mismo tipo, 500 mm bajo el nivel'; Command = 'foundation.create_slab'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level', 'foundation_slab_type'; [ordered]@{ level = $picked['level']; type = $picked['foundation_slab_type']; boundary = (New-CatalogueFoundationSlabOutline ($script:CatalogueFoundationSlabX + 6000)); height_offset_mm = -500 } }
+        Check = { param($r) Test-CatalogueFoundationSlab $r $picked['foundation_slab_type'] -500 } })
+    $steps.Add(@{ Key = 'pl-floor-type'; Es = 'Platea con el tipo de suelo de v1: no es tipo de platea; debe rechazarse sin crear nada'; Command = 'foundation.create_slab'; Expect = @{ Status = 'failed'; Code = 'type_not_foundation_slab' }
+        Build = { Need 'level', 'floor_type'; [ordered]@{ level = $picked['level']; type = $picked['floor_type']; boundary = (New-CatalogueFoundationSlabOutline ($script:CatalogueFoundationSlabX + 12000)) } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.type' '*not a foundation slab type*' } })
+    $steps.Add(@{ Key = 'pl-bowtie'; Es = 'Pedido inválido: contorno cruzado (moño); debe rechazarse sin tocar Revit'; Command = 'foundation.create_slab'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'boundary_self_intersecting' }
+        Build = { $x = $script:CatalogueFoundationSlabX; [ordered]@{ level = 'Level 1'; boundary = @(@($x, -5000), @(($x + 4000), -2000), @(($x + 4000), -5000), @($x, -2000)) } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.boundary[0]' '*edges 0 and 2*' } })
+    $steps.Add(@{ Key = 'pl-two-points'; Es = 'Pedido inválido: contorno de dos puntos; debe rechazarse sin tocar Revit'; Command = 'foundation.create_slab'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+        Build = { $x = $script:CatalogueFoundationSlabX; [ordered]@{ level = 'Level 1'; boundary = @(@($x, -5000), @(($x + 4000), -5000)) } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.boundary' '*at least 3 items*' } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -3322,6 +3372,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'barandas'; Es = 'Barandas por recorrido (P9-20, P9-24): abierta con arco y desfase, su repetición, cerrada alojada en un suelo propio y girada; una escalera propia (sus barandas se reemplazan en modificar); tipo de suelo, muro como anfitrión, suelo de otro nivel, suelo como escalera, salto, cruce y tramo corto rechazados'; Steps = (Get-CatalogueRailingSteps) })
         $groups.Add(@{ Key = 'aberturas'; Es = 'Huecos en muros (P9-80): dos huecos rectangulares en un muro propio y la repetición del primero; muro curvo, suelo, hueco que se sale por el extremo y por arriba, ancho y alto de 1 mm rechazados'; Steps = (Get-CatalogueWallOpeningSteps) })
         $groups.Add(@{ Key = 'enlazar'; Es = 'Enlazar muros (P9-81): parte superior de un muro propio a una losa propia y su repetición, base a un suelo propio; suelo como muro, muro curvo como destino, el muro a sí mismo y extremo inválido rechazados (Revit 2025.3 o posterior)'; Steps = (Get-CatalogueWallAttachSteps) })
+        $groups.Add(@{ Key = 'platea'; Es = 'Plateas de fundación (P9-82): una platea propia del primer tipo de platea y su repetición, otra del mismo tipo 500 mm bajo el nivel; tipo de suelo, contorno cruzado y de dos puntos rechazados'; Steps = (Get-CatalogueFoundationSlabSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final); barandas de la escalera propia borradas y Colocar en anfitrión (P9-24)'; Steps = (Get-CatalogueModifySteps) })
