@@ -13,9 +13,9 @@ using Bim.Core;
 //   1. initialize (id 8901): one JSON-RPC result line echoing the id.
 //   2. notifications/initialized: no line.
 //   3. tools/call doc_update on the P4-82 fixture (campus: building A, building B, a lone wall; building A stretched to 10 m)
-//      with a dependents file: sections true with {section-A: [uid]} (id 8910) is UTF-8(JsonSerializer.Serialize(
+//      plus a door in the lone wall moved 2 m along it, with a dependents file: sections true with {section-A: [uid]} (id 8910) is UTF-8(JsonSerializer.Serialize(
 //      DocUpdate.Plan(before, after, bindings, realized, dependents, { Sections = true }))); sections false (id 8911) and
-//      sections omitted (id 8912) with {k: [uid]} (k the ordinal-first regenerated key of the plain plan with a stale
+//      sections omitted (id 8912) with {tag-door-<door>: [uid]} (the moved door's tag, regenerated with a stale
 //      instance) are UTF-8(JsonSerializer.Serialize(DocUpdate.Plan(before, after, bindings, realized, dependents))). Each
 //      differs from the same plan without dependents (computed independently, so a tool that ignores dependents fails here
 //      even though the stdio and in-process paths would agree) and names its dependent UniqueId.
@@ -91,8 +91,12 @@ internal static class DocUpdateStdioDependentsTests
         var ground = Id("level-ground");
         var wallsA = Loop(ground, "a", (0, 0), (8, 0), (8, 5), (0, 5));
         var wallsB = Loop(ground, "b", (20, 0), (24, 0), (24, 10), (20, 10));
-        var campus = new Project(Id("project"), 0, new[] { Level(ground, 0) }.Concat(wallsA).Concat(wallsB).Append(Wall(Id("lone"), ground, 0, 30, 6, 30)).ToArray());
-        var stretched = Move(Move(Move(campus, Id("a0"), 0, 0, 10, 0, 3, 0.2), Id("a1"), 10, 0, 10, 5, 3, 0.2), Id("a2"), 10, 5, 0, 5, 3, 0.2);
+        // P4-89: the P4-82 campus plus one door in the lone wall, moved 2 m along it in after, so the plan without sections
+        // regenerates the door tag (a key with a stale instance to carry dependents); building A is stretched as in P4-82.
+        var door = Id("p4-89-door");
+        var campus = new Project(Id("project"), 0, new[] { Level(ground, 0) }.Concat(wallsA).Concat(wallsB).Append(Wall(Id("lone"), ground, 0, 30, 6, 30))
+            .Append(new Element(door, "door", new[] { 1.0, 30, 1.9, 30, 0, 2.1 }, new[] { Id("lone"), ground }, provenance)).ToArray());
+        var stretched = Move(Move(Move(Move(campus, Id("a0"), 0, 0, 10, 0, 3, 0.2), Id("a1"), 10, 0, 10, 5, 3, 0.2), Id("a2"), 10, 5, 0, 5, 3, 0.2), door, 3.0, 30, 3.9, 30, 0, 2.1);
         var realized = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var key in Keys(DocDefaults.From(campus, On))) realized[DocRegeneration.ItemSource(key)] = Fake("stale:" + key);
         foreach (var element in campus.Elements) realized[DocRegeneration.ElementSource(element.Id)] = Fake("element:" + D(element.Id));
@@ -115,11 +119,11 @@ internal static class DocUpdateStdioDependentsTests
         var sectionsBytes = Utf8(JsonSerializer.Serialize(sectioned));
         var plainBytes = Utf8(JsonSerializer.Serialize(plain));
         Check(sectioned.Regeneration.Regenerated.Contains(sectionA), "fixture: the stretch regenerates building A's section | " + string.Join(",", sectioned.Regeneration.Regenerated));
-        // Sections false: building A's section is not regenerated, so the dependents key is the plain plan's ordinal-first
-        // regenerated key that has a stale instance in the realized map.
-        var plainKey = plain.Regeneration.Regenerated.Where(key => realized.ContainsKey(DocRegeneration.ItemSource(key))).OrderBy(key => key, StringComparer.Ordinal).FirstOrDefault();
-        Check(plainKey is not null, "fixture: the plain plan regenerates a key with a stale instance | " + string.Join(",", plain.Regeneration.Regenerated));
-        if (plainKey is null) return;
+        // Sections false: building A's section is not regenerated, so the dependents key is the moved door's tag, which has a
+        // stale instance in the realized map.
+        var plainKey = "tag-door-" + K(door);
+        Check(plain.Regeneration.Regenerated.Contains(plainKey) && realized.ContainsKey(DocRegeneration.ItemSource(plainKey)) && !plain.Regeneration.Regenerated.Contains(sectionA),
+            "fixture: the plain plan regenerates the door tag " + plainKey + " (realized) and no section | " + string.Join(",", plain.Regeneration.Regenerated));
         var sectionUid = Fake("annotation:p4-89:sectionA");
         var plainUid = Fake("annotation:p4-89:" + plainKey);
         var sectionDependents = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [sectionA] = new[] { sectionUid } };
