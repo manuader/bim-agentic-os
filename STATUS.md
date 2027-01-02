@@ -1,6 +1,6 @@
-# Status (2027-01-02T09:08:20Z, relay517)
-- LOCK FREE (relay517 released). main = 0a7699b6 (CI 53272391026 10/10 green on relay517-integration, first try).
-- Relay517 loaded and merged three real rows (all test only): P2-94 graph_query duplicate-kind refusal shown red over real stdio, P3-103 apply-intent committed-run store mtimes really checked, P4-89 doc_update dependents over real stdio. Review approved round 1.
-- Phases (board rows): P1 ~99 % (96/97, P1-89 ⛔ owner decision) · P2 ~99 % (93/94, P2-11 ⛔ ADR0010) · P3 100 % (103/103) · P4 100 % (89/89) · P5 100 % (89/89) · P6 100 % (123/123) · P7 100 % (105/105) · P8 ~99 % (80/81, 🔒 Blender) · P9 ~99 % (80/81) · P10 100 % (182/182). Total 1062/1068 (99.4 %). Rows are not coverage: the parity census still has 41 unsupported Revit functions.
+# Status (2027-01-02T12:00:17Z, relay518)
+- LOCK FREE (relay518 released). main = 35ef7eaa (CI 53290835456 10/10 green on relay518-integration, first try).
+- Relay518 loaded and merged three real rows: P5-90 skill_qa relative skills_path under a deleted cwd over real stdio (test only), P6-124 DXF placed-POINT angles pinned to independently derived values (test only), P8-82 IFC import crossings of trimmed ellipse arcs and whole circles/ellipses refused (product change). Review approved round 1.
+- Phases (board rows): P1 ~99 % (96/97, P1-89 ⛔ owner decision) · P2 ~99 % (94/95, P2-11 ⛔ ADR0010) · P3 100 % (103/103) · P4 100 % (89/89) · P5 100 % (90/90) · P6 100 % (124/124) · P7 100 % (105/105) · P8 ~99 % (81/82, 🔒 Blender) · P9 ~99 % (80/81) · P10 100 % (182/182). Total 1065/1071 (99.4 %). Rows are not coverage: the parity census still has 41 unsupported Revit functions.
 - Owner: one -Catalogue run (241 steps; enlazar needs Revit 2025.3+); MCP reinstall (revit_wall_attach, relay516); P1-89 choice; optional P5-87; relay412/relay478 questions; ADR0010/ADR0011; N21 run 3; delete relay5xx branches.
-- Next: board dry. Load real rows for phases 5, 6, 8 (relay514), then 1/7/9 (relay516); prefer census gaps for P9. Background heartbeat loop worked (20 min).
+- Next: board dry. Load real rows for phases 1, 7, 9 (relay516); prefer census gaps for P9. Background heartbeat loop worked (20 min).

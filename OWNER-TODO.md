@@ -1305,3 +1305,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay517 (2027-01-02)
 - [ ] relay517 (2027-01-02T09:08:20Z): nada nuevo para Revit (los pasos siguen en 241). Tres pruebas nuevas, solo de tests (P2-94, P3-103, P4-89); no hace falta reinstalar el MCP. Las ramas relay517-* se pueden borrar. Siguen abiertos: P1-89 (opciones 1/2/3, relay494), P5-87 sí/no, preguntas de relay412 y relay478, ADR0010/ADR0011, N21 run 3, y la corrida -Catalogue de relay516.
+
+## Relay518 (2027-01-02, cloud)
+- No new Revit steps (241 unchanged). Optional: the IFC import change P8-82 is picked up by the next `git pull`; no MCP reinstall needed for it. Still open from earlier relays: 🔒 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once; wall.attach steps need Revit 2025.3+), MCP reinstall for revit_wall_attach, P1-89 choice, relay412/relay478, P5-87, ADR0010/ADR0011, N21 run 3.
