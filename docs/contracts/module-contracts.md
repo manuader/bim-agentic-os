@@ -1619,3 +1619,25 @@ The compiled-handler reader in `tests/cli/GenerativePlanSelectTests.cs` reads as
 - Write: `Floor.Create(doc, loops, typeId, levelId, true, null, 0.0)` in one transaction, optional height offset. Readback: level, type UniqueId, `IsFoundationSlab`, area (1 mm² + 1e-9 relative) and offset (0.5 mm); mismatch rolls back `transaction_failed`.
 - -Catalogue group `platea` (6 steps: pl-slab, pl-slab-retry, pl-slab-lowered, pl-floor-type, pl-bowtie, pl-two-points); 241 → 247 steps. Census struct.foundation.slab → compiled (40 unsupported left).
 - Evidence: red 53301213696 (catalogue-session group missing), green 53302074055 (765813fc) 10/10, native-build compiles the add-in. Never run in Revit 🔒.
+
+## P2-95 — graph_query typed refusals over the real stdio server
+
+- Test only (`tests/mcp/GraphQueryStdioRefusalsTests.cs`, one call after `GraphQueryStdioKindsTests` in `tests/mcp/Program.cs`). One real Release Bim.Mcp.dll process over stdio, one request line at a time.
+- Each typed graph_query refusal is the exact whole tools/call line with isError true: graph_query_id_unknown (absent --path target; absent id with absent target; upper-case absent id with closure, detail lower-case), graph_query_project_invalid (JSON that is not a Project; not JSON), missing_dependency, duplicate_id, input_not_found. Each line is also byte-equal to the in-process McpServer.Handle line.
+- After every refusal the server stays live (the next closure request answers the in-process line and the P2-91 literal); tools/list lists graph_query once; the missing file and its directory are not created; on stdin close exit 0, stderr empty.
+- Evidence: test green 53320890761; mutation (GraphQueryCommand.IdUnknown renamed) red 53320968689 core/core-windows on the P2-95 pin; revert 88bed3f9 green 53326529347 10/10. Gaps: macOS compiles but does not run it; only graph_query_id_unknown shown red by its own mutation.
+
+## P3-104 — diff_intent over the real stdio server
+
+- Test only (`tests/mcp/DiffIntentStdioTests.cs`, one call before the P3-14 in-process block). The real Release Bim.Mcp.dll over stdio answers a diff_intent plan (P3-14 two-room head + intent step 1) with a line byte-equal to in-process: isError false, the text is the library ExecutionPlan (IntentEdits.FromStored + IncrementalDiff with OrderOf), at least one operation.
+- Typed refusals, all isError true and byte-equal to in-process: `diff_intent_intent_invalid` (prefix), `diff_intent_intent_refused` with refusals (prefix), exactly `{"status":"failed","code":"diff_intent_project_invalid"}`, exactly `{"status":"failed","code":"input_not_found"}`.
+- After each answer the server stays live (next plan request equals in-process); tools/list lists diff_intent once; stdin close → exit 0, stderr empty; the missing intent file is not created.
+- Evidence: test green 53320859351; mutation (refusals reported isError false) red 53320885218 core/core-windows; revert e0f303d1 green 53320936942 10/10. Gaps: the two intent refusals are not pinned as whole literal lines; macOS does not run it.
+
+## P4-90 — doc_realized over the real stdio server
+
+- Test only (`tests/mcp/DocRealizedStdioTests.cs`, one call before the P4-21 `DocRealizedToolTests` call). One real Release Bim.Mcp.dll process over stdio with the P4-21 fixture.
+- The map (isError false): its UTF-8 text equals `DocRealized.Canonical(FromRecord)` and the file the Release CLI `doc-realized` writes.
+- Refusals, exact whole lines with isError true: `realized_step_unknown` and `realized_step_not_succeeded` (detail = source), `realized_document_mismatch` (detail `document_unique_id`), `input_not_found` (detail `record`); the three realized_* codes also cross-checked against the library. Every tools/call line byte-equal to in-process.
+- Liveness: the map is answered again after each refusal; tools/list lists doc_realized once; stdin close → exit 0, stderr empty.
+- Evidence: test green 53320882271; mutation (realized_step_unknown renamed) red 53326209563 core/core-windows; revert f2cb30d2 green 53328599330 10/10. Gaps: macOS does not run it; only realized_step_unknown shown red by its own mutation.

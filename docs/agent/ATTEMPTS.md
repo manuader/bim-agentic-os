@@ -549,3 +549,6 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 
 ### Relay519 (2027-01-02, cloud)
 - P9-82, P7-106, P1-98: no failed attempts. P1-98's first test run had an unrelated core-windows apply-edits race flake (apply_edits_commit_incomplete in cli-inputs), re-run green.
+
+### Relay520 (2027-01-02, cloud)
+- P2-95, P3-104, P4-90: no failed attempts. P2-95 macOS ifc-portable job cancelled three times for lack of a hosted runner (capacity, not a test failure), re-run green each time.

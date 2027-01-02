@@ -54,6 +54,7 @@ internal static class DiffIntentStdioTests
 
         // ---- fixture (the P3-14 one) ----
         var fixtures = Path.Combine(work, "p3-104-diff-intent-stdio");
+        if (Directory.Exists(fixtures)) Directory.Delete(fixtures, true);
         Directory.CreateDirectory(fixtures);
         var source = new Provenance("mcp diff_intent stdio fixture", "specified");
         static IntentRoom Room(string key, double x, double y, double width, double depth) => new(key, "Room " + key, "l0", "a", x, y, width, depth);

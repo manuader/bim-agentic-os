@@ -3264,6 +3264,33 @@
       ],
       "blocker": "macOS compiles but does not run it; -0, 0.0, 1.0 refusals not shown red by their own mutation.",
       "scope": "P1-98: real stdio Bim.Mcp.dll with max_affected 0/1/2/2147483647 on closures 0/1/2/4 (plan or edit_bound_exceeded on both sides), 2147483648, -1, -0, 0.0, 1.0 → whole -32602 line; every line byte-equal in-process; off-by-one mutation red 53301045401, head green 53304726790 10/10. relay519."
+    },
+    {
+      "id": "mcp-graph-query-stdio-refusals",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/GraphQueryStdioRefusalsTests.cs"
+      ],
+      "blocker": "macOS compiles but does not run it; only graph_query_id_unknown shown red by its own mutation (the other refusal pins are hard-coded whole lines but not separately mutated).",
+      "scope": "P2-95: real stdio Bim.Mcp.dll answers graph_query_id_unknown (3 shapes), graph_query_project_invalid (2), missing_dependency, duplicate_id, input_not_found as exact whole lines, byte-equal to in-process, live after each, exit 0, empty stderr; IdUnknown rename mutation red 53320968689, head green 53326529347 10/10. relay520."
+    },
+    {
+      "id": "mcp-diff-intent-stdio",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/DiffIntentStdioTests.cs"
+      ],
+      "blocker": "macOS compiles but does not run it; diff_intent_intent_invalid / _refused pinned by prefix plus in-process byte equality, not as whole literal lines.",
+      "scope": "P3-104: real stdio Bim.Mcp.dll answers a non-empty diff_intent plan (= library plan) and four typed refusals byte-equal to in-process, live after each, exit 0, empty stderr; isError-false mutation red 53320885218, head green 53320936942 10/10. relay520."
+    },
+    {
+      "id": "mcp-doc-realized-stdio",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/DocRealizedStdioTests.cs"
+      ],
+      "blocker": "macOS compiles but does not run it; only realized_step_unknown shown red by its own mutation.",
+      "scope": "P4-90: real stdio Bim.Mcp.dll answers the P4-21 realized map (= DocRealized.Canonical and the CLI-written file) and realized_step_unknown, realized_step_not_succeeded, realized_document_mismatch, input_not_found as exact whole lines, byte-equal to in-process, live after each, exit 0, empty stderr; code rename mutation red 53326209563, head green 53328599330 10/10. relay520."
     }
   ]
 }
