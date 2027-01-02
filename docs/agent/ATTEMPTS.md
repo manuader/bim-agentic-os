@@ -534,3 +534,10 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P3-71: no failed attempts — red 47285046559 (096df55a) → green 47286671094 (91fafc0e).
 - P7-74: no failed attempts — red 47285299746 (58d219dd) → green 47287307468 (e2ba946b).
 - P1-64: no failed attempts — red 47285657247 (7344d1dd) → green 47288789042 (98748cd7).
+
+### Relay513 (2027-01-01, cloud; recorded by relay515)
+- P3-102: 1 failed attempt — "leaves the store files of the flag-last run": hypothesis 1 dashed Guid key pattern wrong (key is `{Guid:N}`), red 53212594708 (6a69ac58) → green 53216352630 (c8a4548e).
+- P2-93, P4-88: no failed attempts.
+
+### Relay514 (2027-01-02, cloud; recorded by relay515)
+- P5-89, P6-123, P8-81: no failed attempts recorded (relay514 ended without notes); red runs 53231071452, 53230325116, 53226093333.

@@ -1519,3 +1519,36 @@ Test only (`tests/mcp/SkillQaDeletedCwdProjectPathToolTests.cs`, called right af
 - Finding: the P7-103 reader would have reported the builder catch for an async `ReadBrief` and failed "exactly one handler"; fixed in the test reader only. Nits: `FileLoadException` removed from the load filter (it is an `IOException`); subjects described as "only inspected by reflection".
 - Evidence: test green 53191192558 10/10; reader mutation dropping the state-machine redirect red 53195930917 on core/core-windows/macOS on the new self-test only; revert 9c3479fa green 53198223560 10/10. 0 failed attempts.
 - Gaps: async iterators (`AsyncIteratorStateMachineAttribute`) read raw; builder catch recognised structurally, not by the SetException IL; drop-logic mutations (drop nothing / drop first) not run red separately.
+
+## P2-93 — MCP graph_query unsorted and duplicate kinds over the real stdio server
+
+- tests/mcp/GraphQueryStdioKindsTests.cs drives one real Release Bim.Mcp.dll process (no DOTNET_STARTUP_HOOKS/StartupHook variables), one request line at a time, raw bytes to '\n', on the P2-89 fixture: initialize (9301), notifications/initialized (no line); path B -> W prerequisites with kind ["hosted_by","depends_on"] (9310) and closure of L dependents with kind ["on_level","depends_on","hosted_by"] (9312), each byte-equal to the in-process McpServer.Handle line of the same request with kinds sorted and its text the P2-91 literal; the same with kind ["hosted_by","depends_on","hosted_by"] (9314, 9316) are exactly {"jsonrpc":"2.0","id":<id>,"error":{"code":-32602,"message":"invalid_params: graph_query_usage: duplicate kind: hosted_by"}}; each probe followed by a sorted request (9311/9313/9315/9317) answering the in-process line; tools/list (9330) lists graph_query once; stdin closed: exit 0, no more stdout, empty stderr. Every stdio line equals the in-process line. Registered before the P2-89/P2-91 in-process pins; macOS compiles only. Mutation (kind sort dropped) red 53216901667; head 573e14a8 green 53219157498.
+
+## P4-88 — doc_update sections over the real server stdio
+
+- tests/mcp/DocUpdateStdioSectionsTests.cs drives one real Release Bim.Mcp.dll process over stdio (startup hooks removed, raw bytes to '\n') on the P4-82 fixture (campus A, B, lone wall; A stretched to 10 m): initialize (8801), notifications/initialized, doc_update sections true (8810), false (8811), omitted (8812), sections "true" string (8813), sections true again (8814), tools/list (8820), stdin closed. True text bytes = UTF-8 of DocUpdate.Plan(..., new DocDefaultsOptions { Sections = true }) naming building A's section; false and omitted byte-equal to each other and to the plain plan; string → exactly {"jsonrpc":"2.0","id":8813,"error":{"code":-32602,"message":"invalid_params: sections must be boolean"}} then live; tools/list lists doc_update once; exit 0, empty stderr; every line equals in-process. Mutation (sections ignored) red 53216597194; head a51820cb green 53218856984.
+
+## P3-102 — apply-intent --max-affected: P3-101 values in the first and middle placements
+
+- On the hand-counted closure-5 fixture n = 1, 2, 6, int.MaxValue and 2147483648 with --max-affected first and in the middle each print the stdout, stderr and exit code of a flag-last run of the same value and leave the same store files (refused: names, bytes, mtimes; committed: names and bytes with the apply-intent:<rev>:<guid N> key normalized, and the same head). 2147483648 is the whole line {"status":"failed","code":"apply_intent_usage"} in every placement, also with a missing store and intent. Product accepts the flag in any position; product code unchanged. Overflow checks use the test's Failed helper (same bytes). Test green 53216352630; mutation red 53220987058; head dae18672 green 53221127078.
+
+## P5-89 — MCP skill_qa relative project_path under a deleted cwd over the real stdio server
+
+- Test only (`tests/mcp/SkillQaDeletedCwdStdioTests.cs`, registered in `tests/mcp/Program.cs` right before the P5-88 in-process block); product code net unchanged.
+- Control process (repository cwd): skill_qa with pack ["p5-89.absent"], project_path "examples/after.json" and absolute or relative skills_path answers the whole skill_qa_pack_unknown tool-result line. Deleted-cwd process (Linux, macOS): the temp cwd is deleted after initialize; both requests answer exactly `{"status":"failed","code":"input_io_error"}` as an isError tool result; each followed by an absolute-path request answering the in-process line (liveness); tools/list lists skill_qa once; exit 0, empty stderr; the in-process lines under a deleted cwd equal each stdio line. Windows cannot delete a process cwd: counted SKIP.
+- Evidence: mutation 58ed4176 (SkillQaTool) red 53231071452 core; revert/head a614fae7 green 53233166907 10/10. Integrated by relay515.
+- Gaps: Windows skip; macOS compiles only.
+
+## P6-123 — DXF placed POINT axis skip: exact angles and a self-red same-text check
+
+- Test only (`tests/cad/PointPlacedAxisNonFiniteTests.cs`); product code net unchanged. Closes the P6-122 gaps "same-text equality not shown red by its own mutation" and "angles range-checked only".
+- Expected dumps carry exact `"R"` angles computed with the exploder's rule (atan2 of the mapped X axis in degrees, normalised to [0, 360)); preconditions 315 and 45 within 1e-9. Only the first read is compared with the expected dump, so a difference on a repeat read only is caught by the same-text checks alone.
+- Evidence: mutation 9f5115a5 (repeat placed POINT skip message changed on later reads) red 53230325116 on `same text (shifted)`; revert/head b55d07eb green 53233601875 10/10. Integrated by relay515.
+- Gaps: expected angle uses the product's formula (consistency pin, not an independent value).
+
+## P8-81 — IFC import: IfcArcIndex arcs in opening outlines checked for crossings
+
+- `runtimes/ifc/ifc_import.py`: `_arc_index_arc` turns an IfcIndexedPolyCurve IfcArcIndex arc into a circle arc (anticlockwise from its first point over the sweep to its third when its second lies on that side, else third to first) and feeds it to `_crossings` as a trimmed-circle arc is; degenerate/collinear arcs are refused earlier by `_arc`.
+- Pinned (`tests/ifc/test_import_arc_index_crossings.py`, IFC4 in m and mm): the P8-80 bulge as an IfcArcIndex arc is refused near (0.941, 0.235) m (chord crossing; exact (16/17, 4/17)) in both orientations and with a SelfIntersect TRUE ending; a three-quarter arc across the 0-angle wrap is refused near (1, 0.5); D, rounded top and three-quarter-on-chord outlines keep their boxes. P8-80's bounded IfcArcIndex pin updated.
+- Evidence: red 96479ed5 53226093333 (ifc, ifc-portable); head f1f92a81 green 53228483953 10/10. Integrated by relay515.
+- Gaps: whole circles and trimmed ellipse arcs not read; circle arcs off the profile axis not read; crossings shallower than 0.01% of the size may pass.

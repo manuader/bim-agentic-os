@@ -3127,6 +3127,60 @@
       ],
       "blocker": "Async iterators read raw; builder catch recognised structurally, not by SetException IL.",
       "scope": "P7-104: compiled-handler reader self-tests for async (builder catch System.Exception pinned raw and dropped) and iterator state machines; no-redirect mutation red 53195930917, revert/head green 53198223560 10/10. relay512."
+    },
+    {
+      "id": "mcp-graph-query-stdio-kinds",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/GraphQueryStdioKindsTests.cs"
+      ],
+      "blocker": "Duplicate-refusal mutation not run over stdio; macOS compiles only.",
+      "scope": "P2-93: real stdio Bim.Mcp.dll graph_query unsorted kinds byte-equal to in-process, duplicate kinds exact -32602; sort mutation red 53216901667, head green 53219157498 10/10. relay513 worker, integrated relay515."
+    },
+    {
+      "id": "mcp-doc-update-stdio-sections",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/DocUpdateStdioSectionsTests.cs"
+      ],
+      "blocker": "Dependents variants not over stdio; macOS compiles only.",
+      "scope": "P4-88: real stdio doc_update sections true/false/omitted/string byte-equal to in-process; sections-ignored mutation red 53216597194, head green 53218856984 10/10. relay513 worker, integrated relay515."
+    },
+    {
+      "id": "cli-apply-intent-max-affected-placements",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cli/ApplyIntentMaxAffectedTests.cs"
+      ],
+      "blocker": "Mutation not selective; committed-run mtimes not compared.",
+      "scope": "P3-102: P3-101 --max-affected values first and middle equal flag-last (outputs and store files); flag-last-only mutation red 53220987058, head green 53221127078 10/10. relay513 worker, integrated relay515."
+    },
+    {
+      "id": "mcp-skill-qa-deleted-cwd-stdio",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/SkillQaDeletedCwdStdioTests.cs"
+      ],
+      "blocker": "Windows skips (cannot delete a process cwd); macOS compiles only.",
+      "scope": "P5-89: real stdio skill_qa relative project_path under a deleted cwd → exact input_io_error line, live after, byte-equal in-process; mutation red 53231071452, head green 53233166907 10/10. relay514 worker, integrated relay515."
+    },
+    {
+      "id": "dxf-point-placed-axis-exact-angles",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cad/PointPlacedAxisNonFiniteTests.cs"
+      ],
+      "blocker": "Expected angle computed with the product's own formula (consistency pin).",
+      "scope": "P6-123: exact R angles in expected dumps; same-text check red by its own repeat-read mutation 53230325116, head green 53233601875 10/10. relay514 worker, integrated relay515."
+    },
+    {
+      "id": "ifc-import-arc-index-crossings",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/ifc/test_import_arc_index_crossings.py"
+      ],
+      "blocker": "Whole circles and trimmed ellipse arcs still unchecked; off-axis circle arcs not read.",
+      "scope": "P8-81: IfcArcIndex arcs fed to _crossings; crossing outlines refused near the crossing, non-crossing keep boxes; red 53226093333, green 53228483953 10/10 (ifc, ifc-portable). relay514 worker, integrated relay515."
     }
   ]
 }
