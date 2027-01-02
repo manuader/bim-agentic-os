@@ -1970,6 +1970,8 @@ Check(server.Handle(silentCall.ToJsonString())==null && !Directory.Exists(silent
     Check(IsError(auditWriter) && Text(auditWriter)=="""{"status":"failed","code":"unknown_tool"}""","MCP exposes no anchor writer");
 }
 
+// P3-104 diff_intent plan and typed refusals over the real Release Bim.Mcp.dll stdio, before the P3-14 in-process pins (tests/mcp/DiffIntentStdioTests.cs).
+DiffIntentStdioTests.Run(cliDir,dotnet,mcpDll,line=>server.Handle(line),Check);
 // P3-14 diff_intent: the read-only MCP face of the P3-12 CLI verb diff-intent, built on the very same code path
 // (interfaces/cli/DiffIntentCommand.cs and its P3-13 shared helper interfaces/cli/IntentPlan.cs, linked into the server,
 // no copied plan logic). The tool text equals the CLI stdout byte for byte on the same project and intent files, for
