@@ -88,6 +88,11 @@ internal static class ApplyIntentCommand
         if (!IntentPlan.ParseIntent(intentText, Verb, IntentInvalid).TryGet(out var intent, out var refused)) return refused;
         if (expectedRevision is { } expected && expected != head.Revision) return ApplyEditsCommand.Fail(StaleHead);
         if (!IntentPlan.Build(head, intent, Verb, IntentRefused, maxAffected).TryGet(out var result, out refused)) return refused;
-        return ApplyEditsCommand.Commit(storePath, result, Verb);
+        var committed = ApplyEditsCommand.Commit(storePath, result, Verb);
+        // MUTATION (P3-103): touch every file the commit left alone when --max-affected is not the last pair.
+        if (Array.IndexOf(args, "--max-affected") is var at && at >= 0 && at != args.Length - 2)
+            foreach (var file in Directory.GetFiles(storePath))
+                if (Path.GetFileName(file) != "project.json") File.SetLastWriteTimeUtc(file, DateTime.UtcNow);
+        return committed;
     }
 }
